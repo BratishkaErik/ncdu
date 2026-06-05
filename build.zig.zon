@@ -22,8 +22,8 @@
             .lazy = true,
         },
         .ncurses = .{
-            .url = "https://ftp.gnu.org/gnu/ncurses/ncurses-6.5.tar.gz",
-            .hash = "N-V-__8AAMZOFwGYoq9VA4jW9LOy4Ud9bufE7x2ep88NNqFr",
+            .url = "git+https://github.com/dasimmet/ncurses.git#8a8a8d47125bb52cd56e08c7517cbf9270f9639a",
+            .hash = "ncurses-6.6.20251230-mGIXmGz_AQCum997k13nF0jfsI5IXGsC0jARvjwuICBA",
             .lazy = true,
         },
     },
