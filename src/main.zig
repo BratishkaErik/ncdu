@@ -78,8 +78,15 @@ pub const panic = std.debug.FullPanic(struct {
 }.panicFn);
 
 pub const config = struct {
-    pub const SortCol = enum { name, blocks, size, items, mtime };
-    pub const SortOrder = enum { asc, desc };
+    pub const Sort = struct {
+        pub const Col = enum { name, blocks, size, items, mtime };
+        pub const Order = enum { asc, desc };
+
+        col: Col = .blocks,
+        order: Order = .desc,
+        dirsfirst: bool = false,
+        natural: bool = true,
+    };
 
     pub var same_fs: bool = false;
     pub var extended: bool = false;
@@ -106,10 +113,7 @@ pub const config = struct {
     pub var show_graph: bool = true;
     pub var show_percent: bool = false;
     pub var graph_style: enum { hash, half, eighth } = .hash;
-    pub var sort_col: SortCol = .blocks;
-    pub var sort_order: SortOrder = .desc;
-    pub var sort_dirsfirst: bool = false;
-    pub var sort_natural: bool = true;
+    pub var sort: Sort = .{};
 
     pub var imported: bool = false;
     pub var binreader: bool = false;
@@ -238,10 +242,10 @@ fn argConfig(args: *Args, opt: Args.Option, infile: bool) !void {
     else if (opt.is("--hide-graph")) config.show_graph = false
     else if (opt.is("--show-percent")) config.show_percent = true
     else if (opt.is("--hide-percent")) config.show_percent = false
-    else if (opt.is("--group-directories-first")) config.sort_dirsfirst = true
-    else if (opt.is("--no-group-directories-first")) config.sort_dirsfirst = false
-    else if (opt.is("--enable-natsort")) config.sort_natural = true
-    else if (opt.is("--disable-natsort")) config.sort_natural = false
+    else if (opt.is("--group-directories-first")) config.sort.dirsfirst = true
+    else if (opt.is("--no-group-directories-first")) config.sort.dirsfirst = false
+    else if (opt.is("--enable-natsort")) config.sort.natural = true
+    else if (opt.is("--disable-natsort")) config.sort.natural = false
     else if (opt.is("--graph-style")) {
         const val = try args.arg();
         if (std.mem.eql(u8, val, "hash")) config.graph_style = .hash
@@ -250,7 +254,7 @@ fn argConfig(args: *Args, opt: Args.Option, infile: bool) !void {
         else try args.die("Unknown --graph-style option: {s}.\n", .{val});
     } else if (opt.is("--sort")) {
         var val: []const u8 = try args.arg();
-        var ord: ?config.SortOrder = null;
+        var ord: ?config.Sort.Order = null;
         if (std.mem.endsWith(u8, val, "-asc")) {
             val = val[0..val.len-4];
             ord = .asc;
@@ -259,20 +263,20 @@ fn argConfig(args: *Args, opt: Args.Option, infile: bool) !void {
             ord = .desc;
         }
         if (std.mem.eql(u8, val, "name")) {
-            config.sort_col = .name;
-            config.sort_order = ord orelse .asc;
+            config.sort.col = .name;
+            config.sort.order = ord orelse .asc;
         } else if (std.mem.eql(u8, val, "disk-usage")) {
-            config.sort_col = .blocks;
-            config.sort_order = ord orelse .desc;
+            config.sort.col = .blocks;
+            config.sort.order = ord orelse .desc;
         } else if (std.mem.eql(u8, val, "apparent-size")) {
-            config.sort_col = .size;
-            config.sort_order = ord orelse .desc;
+            config.sort.col = .size;
+            config.sort.order = ord orelse .desc;
         } else if (std.mem.eql(u8, val, "itemcount")) {
-            config.sort_col = .items;
-            config.sort_order = ord orelse .desc;
+            config.sort.col = .items;
+            config.sort.order = ord orelse .desc;
         } else if (std.mem.eql(u8, val, "mtime")) {
-            config.sort_col = .mtime;
-            config.sort_order = ord orelse .asc;
+            config.sort.col = .mtime;
+            config.sort.order = ord orelse .asc;
         } else try args.die("Unknown --sort option: {s}.\n", .{val});
     } else if (opt.is("--shared-column")) {
         const val = try args.arg();
