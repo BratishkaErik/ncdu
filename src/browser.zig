@@ -114,10 +114,10 @@ fn sortLt(_: void, ap: ?*model.Entry, bp: ?*model.Entry) bool {
         },
     }
 
-    const an = (if (main.config.sort_order == .asc) a else b).name();
-    const bn = (if (main.config.sort_order == .asc) b else a).name();
+    const an = (if (main.config.sort_order == .asc) a else b).namePtr();
+    const bn = (if (main.config.sort_order == .asc) b else a).namePtr();
     return if (main.config.sort_natural) util.strnatcmp(an, bn) == .lt
-           else std.mem.lessThan(u8, an, bn);
+           else std.mem.lessThanZ(u8, an, bn);
 }
 
 // Should be called when:
@@ -1061,4 +1061,63 @@ pub fn keyInput(ch: i32) void {
 
         else => _ = keyInputSelection(ch, &cursor_idx, dir_items.items.len, ui.rows -| 3),
     }
+}
+
+test "sortLt name ordering" {
+    const saved_col = main.config.sort_col;
+    const saved_order = main.config.sort_order;
+    const saved_dirsfirst = main.config.sort_dirsfirst;
+    const saved_natural = main.config.sort_natural;
+    defer {
+        main.config.sort_col = saved_col;
+        main.config.sort_order = saved_order;
+        main.config.sort_dirsfirst = saved_dirsfirst;
+        main.config.sort_natural = saved_natural;
+    }
+
+    const specs = [_]struct { etype: model.EType, isext: bool, name: []const u8 }{
+        .{ .etype = .reg,  .isext = false, .name = "pic10" },
+        .{ .etype = .dir,  .isext = true,  .name = "pic2" },
+        .{ .etype = .link, .isext = false, .name = "pic" },
+        .{ .etype = .reg,  .isext = true,  .name = "" },
+        .{ .etype = .reg,  .isext = false, .name = "\xff" },
+        .{ .etype = .dir,  .isext = false, .name = "\x80" },
+        .{ .etype = .link, .isext = true,  .name = "\x7f" },
+    };
+
+    var entries: [specs.len]?*model.Entry = undefined;
+    for (specs, 0..) |s, i|
+        entries[i] = model.Entry.create(std.testing.allocator, s.etype, s.isext, s.name);
+    defer for (entries) |e| e.?.destroy(std.testing.allocator);
+
+    const check = struct {
+        fn run(
+            items: []?*model.Entry,
+            col: main.config.SortCol,
+            order: main.config.SortOrder,
+            natural: bool,
+            expected: []const []const u8,
+        ) !void {
+            main.config.sort_col = col;
+            main.config.sort_order = order;
+            main.config.sort_dirsfirst = false;
+            main.config.sort_natural = natural;
+            std.mem.sort(?*model.Entry, items, {}, sortLt);
+            for (items, expected) |e, exp| {
+                try std.testing.expectEqualStrings(exp, e.?.name());
+                try std.testing.expect(!sortLt({}, e, e));
+            }
+        }
+    }.run;
+
+    const nat_asc  = [_][]const u8{ "", "pic", "pic2", "pic10", "\x7f", "\x80", "\xff" };
+    const nat_desc = [_][]const u8{ "\xff", "\x80", "\x7f", "pic10", "pic2", "pic", "" };
+    const lex_asc  = [_][]const u8{ "", "pic", "pic10", "pic2", "\x7f", "\x80", "\xff" };
+    const lex_desc = [_][]const u8{ "\xff", "\x80", "\x7f", "pic2", "pic10", "pic", "" };
+
+    try check(&entries, .name,   .asc,  true,  &nat_asc);
+    try check(&entries, .name,   .desc, true,  &nat_desc);
+    try check(&entries, .name,   .asc,  false, &lex_asc);
+    try check(&entries, .name,   .desc, false, &lex_desc);
+    try check(&entries, .blocks, .asc,  true,  &nat_asc);
 }

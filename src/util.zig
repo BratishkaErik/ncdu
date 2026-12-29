@@ -73,7 +73,7 @@ test "fmt5dec" {
 
 // Straightforward Zig port of strnatcmp() from https://github.com/sourcefrog/natsort/
 // (Requiring nul-terminated strings is ugly, but we've got them anyway and it does simplify the code)
-pub fn strnatcmp(a: [:0]const u8, b: [:0]const u8) std.math.Order {
+pub fn strnatcmp(a: [*:0]const u8, b: [*:0]const u8) std.math.Order {
     var ai: usize = 0;
     var bi: usize = 0;
     const isDigit = std.ascii.isDigit;
