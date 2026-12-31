@@ -86,14 +86,17 @@ pub const Entry = extern struct {
         return if (self.pack.etype != .dir and self.pack.etype != .link) @ptrCast(self) else null;
     }
 
-    pub fn name(self: *const Self) [:0]const u8 {
+    pub fn namePtr(self: *const Self) [*:0]const u8 {
         const self_name = switch (self.pack.etype) {
             .dir => &@as(*const Dir, @ptrCast(self)).name,
             .link => &@as(*const Link, @ptrCast(self)).name,
             else => &@as(*const File, @ptrCast(self)).name,
         };
-        const name_ptr: [*:0]const u8 = @ptrCast(self_name);
-        return std.mem.sliceTo(name_ptr, 0);
+        return @ptrCast(self_name);
+    }
+
+    pub fn name(self: *const Self) [:0]const u8 {
+        return std.mem.sliceTo(self.namePtr(), 0);
     }
 
     pub fn nameHash(self: *const Self) u64 {

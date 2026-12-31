@@ -80,55 +80,54 @@ var current_view = View{};
 // The key is the hash of dir_path;
 var opened_dir_views = std.AutoHashMap(u64, View).init(main.allocator);
 
-fn sortIntLt(a: anytype, b: @TypeOf(a)) ?bool {
-    return if (a == b) null else if (main.config.sort_order == .asc) a < b else a > b;
-}
-
-fn sortLt(_: void, ap: ?*model.Entry, bp: ?*model.Entry) bool {
+fn sortLt(cfg: main.config.Sort, ap: ?*model.Entry, bp: ?*model.Entry) bool {
     const a = ap.?;
     const b = bp.?;
 
-    if (main.config.sort_dirsfirst and a.pack.etype.isDirectory() != b.pack.etype.isDirectory())
+    if (cfg.dirsfirst and a.pack.etype.isDirectory() != b.pack.etype.isDirectory())
         return a.pack.etype.isDirectory();
 
-    switch (main.config.sort_col) {
+    const lhs = if (cfg.order == .asc) a else b;
+    const rhs = if (cfg.order == .asc) b else a;
+
+    switch (cfg.col) {
         .name => {}, // name sorting is the fallback
         .blocks => {
-            if (sortIntLt(a.pack.blocks, b.pack.blocks)) |r| return r;
-            if (sortIntLt(a.size, b.size)) |r| return r;
+            if (lhs.pack.blocks != rhs.pack.blocks) return lhs.pack.blocks < rhs.pack.blocks;
+            if (lhs.size != rhs.size) return lhs.size < rhs.size;
         },
         .size => {
-            if (sortIntLt(a.size, b.size)) |r| return r;
-            if (sortIntLt(a.pack.blocks, b.pack.blocks)) |r| return r;
+            if (lhs.size != rhs.size) return lhs.size < rhs.size;
+            if (lhs.pack.blocks != rhs.pack.blocks) return lhs.pack.blocks < rhs.pack.blocks;
         },
         .items => {
-            const ai = if (a.dir()) |d| d.items else 0;
-            const bi = if (b.dir()) |d| d.items else 0;
-            if (sortIntLt(ai, bi)) |r| return r;
-            if (sortIntLt(a.pack.blocks, b.pack.blocks)) |r| return r;
-            if (sortIntLt(a.size, b.size)) |r| return r;
+            const li = if (lhs.dir()) |d| d.items else 0;
+            const ri = if (rhs.dir()) |d| d.items else 0;
+            if (li != ri) return li < ri;
+            if (lhs.pack.blocks != rhs.pack.blocks) return lhs.pack.blocks < rhs.pack.blocks;
+            if (lhs.size != rhs.size) return lhs.size < rhs.size;
         },
         .mtime => {
             if (!a.pack.isext or !b.pack.isext) return a.pack.isext;
-            if (sortIntLt(a.ext().?.mtime, b.ext().?.mtime)) |r| return r;
+            const lm = lhs.ext().?.mtime;
+            const rm = rhs.ext().?.mtime;
+            if (lm != rm) return lm < rm;
         },
     }
 
-    const an = (if (main.config.sort_order == .asc) a else b).name();
-    const bn = (if (main.config.sort_order == .asc) b else a).name();
-    return if (main.config.sort_natural) util.strnatcmp(an, bn) == .lt
-           else std.mem.lessThan(u8, an, bn);
+    return if (cfg.natural) util.strnatcmp(lhs.namePtr(), rhs.namePtr()) == .lt
+           else std.mem.lessThanZ(u8, lhs.namePtr(), rhs.namePtr());
 }
 
 // Should be called when:
-// - config.sort_* changes
+// - config.sort changes
 // - dir_items changes (i.e. from loadDir())
 // - files in this dir have changed in a way that affects their ordering
 fn sortDir(next_sel: u64) void {
     // No need to sort the first item if that's the parent dir reference,
     // excluding that allows sortLt() to ignore null values.
     const lst = dir_items.items[(if (dir_items.items.len > 0 and dir_items.items[0] == null) @as(usize, 1) else 0)..];
-    std.mem.sort(?*model.Entry, lst, {}, sortLt);
+    std.mem.sort(?*model.Entry, lst, main.config.sort, sortLt);
     current_view.load(next_sel);
 }
 
@@ -910,11 +909,11 @@ pub fn draw() void {
     if (sel_row > 0) ui.move(sel_row, 0);
 }
 
-fn sortToggle(col: main.config.SortCol, default_order: main.config.SortOrder) void {
-    if (main.config.sort_col != col) main.config.sort_order = default_order
-    else if (main.config.sort_order == .asc) main.config.sort_order = .desc
-    else main.config.sort_order = .asc;
-    main.config.sort_col = col;
+fn sortToggle(col: main.config.Sort.Col, default_order: main.config.Sort.Order) void {
+    if (main.config.sort.col != col) main.config.sort.order = default_order
+    else if (main.config.sort.order == .asc) main.config.sort.order = .desc
+    else main.config.sort.order = .asc;
+    main.config.sort.col = col;
     sortDir(0);
 }
 
@@ -1004,17 +1003,17 @@ pub fn keyInput(ch: i32) void {
             state = .main;
         },
         't' => {
-            main.config.sort_dirsfirst = !main.config.sort_dirsfirst;
+            main.config.sort.dirsfirst = !main.config.sort.dirsfirst;
             sortDir(0);
         },
         'a' => {
             main.config.show_blocks = !main.config.show_blocks;
-            if (main.config.show_blocks and main.config.sort_col == .size) {
-                main.config.sort_col = .blocks;
+            if (main.config.show_blocks and main.config.sort.col == .size) {
+                main.config.sort.col = .blocks;
                 sortDir(0);
             }
-            if (!main.config.show_blocks and main.config.sort_col == .blocks) {
-                main.config.sort_col = .size;
+            if (!main.config.show_blocks and main.config.sort.col == .blocks) {
+                main.config.sort.col = .size;
                 sortDir(0);
             }
         },
@@ -1061,4 +1060,66 @@ pub fn keyInput(ch: i32) void {
 
         else => _ = keyInputSelection(ch, &cursor_idx, dir_items.items.len, ui.rows -| 3),
     }
+}
+
+fn expectSortOrder(items: []?*model.Entry, cfg: main.config.Sort, expected: []const []const u8) !void {
+    std.mem.sort(?*model.Entry, items, cfg, sortLt);
+    for (items, expected) |e, exp| {
+        try std.testing.expectEqualStrings(exp, e.?.name());
+        try std.testing.expect(!sortLt(cfg, e, e));
+    }
+}
+
+test "sortLt name ordering" {
+    const specs = [_]struct { etype: model.EType, isext: bool, name: []const u8 }{
+        .{ .etype = .reg,  .isext = false, .name = "pic10" },
+        .{ .etype = .dir,  .isext = true,  .name = "pic2" },
+        .{ .etype = .link, .isext = false, .name = "pic" },
+        .{ .etype = .reg,  .isext = true,  .name = "" },
+        .{ .etype = .reg,  .isext = false, .name = "\xff" },
+        .{ .etype = .dir,  .isext = false, .name = "\x80" },
+        .{ .etype = .link, .isext = true,  .name = "\x7f" },
+    };
+
+    var entries: [specs.len]?*model.Entry = undefined;
+    for (specs, 0..) |s, i|
+        entries[i] = model.Entry.create(std.testing.allocator, s.etype, s.isext, s.name);
+    defer for (entries) |e| e.?.destroy(std.testing.allocator);
+
+    const nat_asc  = [_][]const u8{ "", "pic", "pic2", "pic10", "\x7f", "\x80", "\xff" };
+    const nat_desc = [_][]const u8{ "\xff", "\x80", "\x7f", "pic10", "pic2", "pic", "" };
+    const lex_asc  = [_][]const u8{ "", "pic", "pic10", "pic2", "\x7f", "\x80", "\xff" };
+    const lex_desc = [_][]const u8{ "\xff", "\x80", "\x7f", "pic2", "pic10", "pic", "" };
+
+    try expectSortOrder(&entries, .{ .col = .name,   .order = .asc,  .natural = true  }, &nat_asc);
+    try expectSortOrder(&entries, .{ .col = .name,   .order = .desc, .natural = true  }, &nat_desc);
+    try expectSortOrder(&entries, .{ .col = .name,   .order = .asc,  .natural = false }, &lex_asc);
+    try expectSortOrder(&entries, .{ .col = .name,   .order = .desc, .natural = false }, &lex_desc);
+    try expectSortOrder(&entries, .{ .col = .blocks, .order = .asc,  .natural = true  }, &nat_asc);
+}
+
+test "sortLt columns and dirsfirst" {
+    const alloc = std.testing.allocator;
+    const d  = model.Entry.create(alloc, .dir,  true,  "b");
+    const f1 = model.Entry.create(alloc, .reg,  true,  "a");
+    const f2 = model.Entry.create(alloc, .reg,  true,  "c");
+    const f3 = model.Entry.create(alloc, .link, false, "d");
+    var entries = [_]?*model.Entry{ d, f1, f2, f3 };
+    defer for (entries) |e| e.?.destroy(alloc);
+
+    d.pack.blocks = 10;  d.size = 200;  d.dir().?.items = 5; d.ext().?.mtime = 100;
+    f1.pack.blocks = 10; f1.size = 300; f1.ext().?.mtime = 200;
+    f2.pack.blocks = 20; f2.size = 200; f2.ext().?.mtime = 100;
+    f3.pack.blocks = 5;  f3.size = 50;
+
+    try expectSortOrder(&entries, .{ .col = .blocks, .order = .asc  }, &.{ "d", "b", "a", "c" });
+    try expectSortOrder(&entries, .{ .col = .blocks, .order = .desc }, &.{ "c", "a", "b", "d" });
+    try expectSortOrder(&entries, .{ .col = .size,   .order = .asc  }, &.{ "d", "b", "c", "a" });
+    try expectSortOrder(&entries, .{ .col = .size,   .order = .desc }, &.{ "a", "c", "b", "d" });
+    try expectSortOrder(&entries, .{ .col = .items,  .order = .asc  }, &.{ "d", "a", "c", "b" });
+    try expectSortOrder(&entries, .{ .col = .items,  .order = .desc }, &.{ "b", "c", "a", "d" });
+    try expectSortOrder(&entries, .{ .col = .mtime,  .order = .asc  }, &.{ "b", "c", "a", "d" });
+    try expectSortOrder(&entries, .{ .col = .mtime,  .order = .desc }, &.{ "a", "c", "b", "d" });
+    try expectSortOrder(&entries, .{ .col = .name,   .order = .asc,  .dirsfirst = true }, &.{ "b", "a", "c", "d" });
+    try expectSortOrder(&entries, .{ .col = .name,   .order = .desc, .dirsfirst = true }, &.{ "b", "d", "c", "a" });
 }
